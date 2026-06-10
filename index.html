@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pong</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: #000;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+      font-family: 'Courier New', monospace;
+      color: #fff;
+    }
+    canvas {
+      border: 2px solid #fff;
+      display: block;
+    }
+    #info {
+      margin-top: 12px;
+      font-size: 13px;
+      color: #888;
+      text-align: center;
+    }
+    #overlay {
+      position: absolute;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+    }
+    #overlay h1 { font-size: 48px; letter-spacing: 8px; }
+    #overlay p  { font-size: 16px; color: #aaa; }
+    #overlay .btn {
+      margin-top: 8px;
+      padding: 10px 32px;
+      font-size: 18px;
+      font-family: inherit;
+      background: #fff;
+      color: #000;
+      border: none;
+      cursor: pointer;
+      letter-spacing: 2px;
+    }
+    #overlay .btn:hover { background: #ccc; }
+  </style>
+</head>
+<body>
+
+<div style="position:relative;">
+  <canvas id="canvas" width="800" height="500"></canvas>
+  <div id="overlay">
+    <h1>PONG</h1>
+    <p>First to 7 wins</p>
+    <button class="btn" id="startBtn">START</button>
+    <p style="font-size:13px; color:#666;">W/S  ·  Arrow Up/Down</p>
+  </div>
+</div>
+<div id="info">Player 1: W / S &nbsp;&nbsp;|&nbsp;&nbsp; Player 2: ↑ / ↓ &nbsp;&nbsp;|&nbsp;&nbsp; ESC: pause</div>
+
+<script>
+  const canvas = document.getElementById('canvas');
+  const ctx    = canvas.getContext('2d');
+  const overlay = document.getElementById('overlay');
+  const startBtn = document.getElementById('startBtn');
+
+  const W = canvas.width, H = canvas.height;
+  const PADDLE_W = 12, PADDLE_H = 80, PADDLE_SPEED = 6;
+  const BALL_SIZE = 10, WIN_SCORE = 7;
+
+  let state = 'idle'; // idle | playing | paused | won
+  let keys  = {};
+
+  const paddles = [
+    { x: 20,         y: H/2 - PADDLE_H/2, score: 0 },
+    { x: W-20-PADDLE_W, y: H/2 - PADDLE_H/2, score: 0 },
+  ];
+
+  let ball = newBall();
+
+  function newBall(dir = 1) {
+    const angle = (Math.random() * 60 - 30) * Math.PI / 180;
+    const speed = 5;
+    return {
+      x: W / 2,
+      y: H / 2,
+      vx: Math.cos(angle) * speed * dir,
+      vy: Math.sin(angle) * speed,
+    };
+  }
+
+  function reset() {
+    paddles[0].score = 0;
+    paddles[1].score = 0;
+    paddles[0].y = H/2 - PADDLE_H/2;
+    paddles[1].y = H/2 - PADDLE_H/2;
+    ball = newBall();
+  }
+
+  function update() {
+    if (state !== 'playing') return;
+
+    // Move paddles
+    if (keys['w'] || keys['W']) paddles[0].y -= PADDLE_SPEED;
+    if (keys['s'] || keys['S']) paddles[0].y += PADDLE_SPEED;
+    if (keys['ArrowUp'])        paddles[1].y -= PADDLE_SPEED;
+    if (keys['ArrowDown'])      paddles[1].y += PADDLE_SPEED;
+
+    paddles.forEach(p => {
+      p.y = Math.max(0, Math.min(H - PADDLE_H, p.y));
+    });
+
+    // Move ball
+    ball.x += ball.vx;
+    ball.y += ball.vy;
+
+    // Top / bottom bounce
+    if (ball.y <= 0) { ball.y = 0; ball.vy *= -1; }
+    if (ball.y + BALL_SIZE >= H) { ball.y = H - BALL_SIZE; ball.vy *= -1; }
+
+    // Paddle collision
+    [paddles[0], paddles[1]].forEach((p, i) => {
+      const hit = ball.x < p.x + PADDLE_W &&
+                  ball.x + BALL_SIZE > p.x &&
+                  ball.y < p.y + PADDLE_H &&
+                  ball.y + BALL_SIZE > p.y;
+      if (hit) {
+        // Reflect
+        ball.vx *= -1.05;
+        ball.vx = Math.max(-14, Math.min(14, ball.vx));
+        // Angle based on hit position
+        const rel = (ball.y + BALL_SIZE/2) - (p.y + PADDLE_H/2);
+        ball.vy = (rel / (PADDLE_H/2)) * 6;
+        // Push ball out of paddle
+        ball.x = i === 0 ? p.x + PADDLE_W : p.x - BALL_SIZE;
+      }
+    });
+
+    // Score
+    if (ball.x + BALL_SIZE < 0) {
+      paddles[1].score++;
+      check();
+    } else if (ball.x > W) {
+      paddles[0].score++;
+      check();
+    }
+  }
+
+  function check() {
+    if (paddles[0].score >= WIN_SCORE || paddles[1].score >= WIN_SCORE) {
+      state = 'won';
+      const winner = paddles[0].score >= WIN_SCORE ? 'PLAYER 1' : 'PLAYER 2';
+      overlay.innerHTML = `
+        <h1 style="font-size:32px">${winner} WINS!</h1>
+        <p>${paddles[0].score} — ${paddles[1].score}</p>
+        <button class="btn" id="startBtn">PLAY AGAIN</button>
+      `;
+      overlay.style.display = 'flex';
+      document.getElementById('startBtn').addEventListener('click', startGame);
+    } else {
+      ball = newBall(ball.vx > 0 ? -1 : 1);
+    }
+  }
+
+  function draw() {
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, W, H);
+
+    // Center dashed line
+    ctx.setLineDash([10, 15]);
+    ctx.strokeStyle = '#333';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(W/2, 0);
+    ctx.lineTo(W/2, H);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Scores
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 48px Courier New';
+    ctx.textAlign = 'center';
+    ctx.fillText(paddles[0].score, W/2 - 80, 60);
+    ctx.fillText(paddles[1].score, W/2 + 80, 60);
+
+    // Paddles
+    ctx.fillStyle = '#fff';
+    paddles.forEach(p => {
+      roundRect(p.x, p.y, PADDLE_W, PADDLE_H, 4);
+    });
+
+    // Ball
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.arc(ball.x + BALL_SIZE/2, ball.y + BALL_SIZE/2, BALL_SIZE/2, 0, Math.PI*2);
+    ctx.fill();
+
+    // Pause text
+    if (state === 'paused') {
+      ctx.fillStyle = 'rgba(0,0,0,0.5)';
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 36px Courier New';
+      ctx.textAlign = 'center';
+      ctx.fillText('PAUSED', W/2, H/2);
+      ctx.font = '16px Courier New';
+      ctx.fillStyle = '#888';
+      ctx.fillText('Press ESC to resume', W/2, H/2 + 40);
+    }
+  }
+
+  function roundRect(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function loop() {
+    update();
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  function startGame() {
+    reset();
+    state = 'playing';
+    overlay.style.display = 'none';
+  }
+
+  document.addEventListener('keydown', e => {
+    keys[e.key] = true;
+    if (e.key === 'Escape') {
+      if (state === 'playing') state = 'paused';
+      else if (state === 'paused') state = 'playing';
+    }
+    if (['ArrowUp','ArrowDown',' '].includes(e.key)) e.preventDefault();
+  });
+
+  document.addEventListener('keyup', e => { keys[e.key] = false; });
+
+  startBtn.addEventListener('click', startGame);
+
+  loop();
+</script>
+</body>
+</html>
